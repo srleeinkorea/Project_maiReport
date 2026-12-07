@@ -615,6 +615,16 @@ html.embed .app > .perm,html.embed .app > .check-sub,html.embed .app > .confirm,
 .a-cat{font-size:var(--t-mini);font-weight:600;color:var(--brand);margin-bottom:6px;line-height:1.4}
 .a-q{font-size:var(--t-h2);font-weight:600;line-height:1.5;margin-bottom:14px;letter-spacing:-.02em}
 .a-opts{display:flex;flex-direction:column;gap:8px}
+.meal-review-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.meal-review-name{display:block;font-size:15px;color:var(--ink-1);font-weight:750}
+.meal-review-summary{display:block;margin-top:4px;font-size:13px;color:var(--ink-2);line-height:1.45}
+.meal-review-toggle{flex:none;padding:8px 12px;border:1px solid var(--brand);border-radius:9px;background:var(--brand-soft);color:var(--ink-1);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.meal-review-fields{border-top:1px solid var(--line,#dfe5ef);margin-top:14px;padding-top:12px}
+.meal-review-fields p{margin:0 0 8px;font-size:13px;font-weight:700}
+.meal-review-fields .a-opts + p{margin-top:14px}
+.meal-review-fields .a-opt{width:100%;font:inherit;text-align:left}
+.meal-review-fields .a-opt[aria-pressed="true"]{background:var(--brand-soft);border-color:var(--brand);font-weight:700}
+
 .a-opt{display:flex;align-items:center;gap:10px;padding:13px 14px;border-radius:var(--r-in);background:var(--fill);border:1.5px solid transparent;font-size:var(--t-body);font-weight:500;color:var(--ink-2);cursor:pointer;transition:all .15s;line-height:1.4}
 .a-opt .f{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:var(--t-mini);color:#fff;flex-shrink:0;line-height:1}
 .a-opt.good .f{background:#7ED09A}.a-opt.okay .f{background:#F2C24B}
@@ -3710,7 +3720,7 @@ function setDemoTime(h,m){
   if(inDawn(h) && !inDawn(prevH) && (Object.keys(DAY_MEALS).length || answered())){
     const carry = DAY_MEALS['오늘 저녁'] || null;
     Object.keys(DAY_MEALS).forEach(k=>delete DAY_MEALS[k]); Object.keys(ans).forEach(k=>delete ans[k]);
-    FIRST_DONE = false; coachReady = false; PLAN = null; SESSION_ROT = null; SESSION_INDEX++; setHeroTone('neutral');
+    FIRST_DONE = false; coachReady = false; PLAN = null; SESSION_ROT = null; SESSION_ROT_MEAL = null; SESSION_INDEX++; setHeroTone('neutral');
     if(typeof resetDayGoals==='function') resetDayGoals();
     if(carry) DAY_MEALS['어제 저녁'] = { ...carry, carried:true };
   }
@@ -3753,6 +3763,9 @@ function setDemoTime(h,m){
   }
   if(currentMeal && !ans[SESSION_ROT?.id]){
     if(currentMeal.v === 'skip' || (saved?.carried && saved.mealClock)) QUESTIONS = QUESTIONS.filter(q => q !== SESSION_ROT);
+  }
+  if(SESSION_ROT_MEAL && SESSION_ROT_MEAL !== LAST_MEAL) {
+    QUESTIONS = QUESTIONS.filter(q => !MEAL_BOUND_IDS.includes(q.id) || ans[q.id]);
   }
   PLAN = null; lock = false;
   const next = QUESTIONS.findIndex(q=>!ans[q.id]); qi = next<0 ? 0 : next;
@@ -3936,6 +3949,7 @@ function renderQ(){
     return;
   }
   const q = QUESTIONS[qi] && !QUESTIONS[qi].fromEdit ? QUESTIONS[qi] : QUESTIONS.find(x=>!ans[x.id] && !x.fromEdit);
+  if(q && MEAL_BOUND_IDS.includes(q.id)) SESSION_ROT_MEAL ||= LAST_MEAL;
   el.innerHTML = `<section class="q-card">${demoBarHtml()}
     <div class="q-row">
       <div class="q-tx">${progressHtml()}${tailChipHtml(q)}<h1>${q.text}</h1></div>
@@ -3958,7 +3972,7 @@ function pick(q,o,btn){
 const MEAL_BOUND_IDS = ['protein','veg','sweet','salt','pace','fat','mealTime'];   /* 끼니 이름이 들어가는 회전 질문 */
 function applyPick(q,o){
   ans[q.id] = o;
-  if(MEAL_BOUND_IDS.includes(q.id)) q.askedFor = LAST_MEAL;   /* 어느 끼니에 대해 답했는지 — 답변 보기에서 이름 · 숨김 판정에 쓴다 */
+  if(MEAL_BOUND_IDS.includes(q.id)){ q.askedFor = LAST_MEAL; SESSION_ROT_MEAL ||= LAST_MEAL; }   /* 어느 끼니에 대해 답했는지 — 답변 보기에서 이름 · 숨김 판정에 쓴다 */
   /* 식사 질문에 답하면 같은 자리에서 식사 시각 단계를 이어 묻는다(못 먹거나 거름 제외). 질문 1개로 센다 */
   if(q.id==='meal'){
     QUESTIONS = QUESTIONS.filter(x=>x.id!=='mealClock'); delete ans.mealClock;
@@ -4013,6 +4027,7 @@ const DEMO_CASES = {
 let CUR_CASE = null, PLAY_FAST = false, PLAYING = false, SILENT = false, PLAY_GEN = 0, PICK_TIMER = null;   /* PLAY_GEN: 재생 중 다른 시각을 누르면 올려서 진행 중인 재생을 멈춘다 */
 const MANUAL = /manual=1/.test(location.hash);   /* 직접 답하기 — 시나리오의 시각 흐름만 쓰고 답은 사용자가 직접 고른다(자동 누름 · 조용한 적용 없음) */
 let SESSION_INDEX = 0;    /* 몇 번째 세션인지(새벽 4시를 넘긴 횟수) — 회전 질문 고정에 쓴다 */
+let SESSION_ROT_MEAL = null;
 let SESSION_ROT = null;   /* 이 세션의 회전 질문 — 첫 묶음을 다시 고를 때 바뀌지 않게 붙잡아 둔다 */
 const SEEN_STEPS = new Set();   /* 답하는 장면을 실제로 재생해 본 단계 — 같은 시각을 다시 눌러도 다시 묻지 않는다(조용히 적용만 된 단계는 처음 누를 때 재생) */
 const wait = ms => new Promise(r=>setTimeout(r, PLAY_FAST ? 0 : ms));
@@ -4056,7 +4071,7 @@ async function playStep(key, st){
 const GALLERY_EXTRA = [{h:1,m:30, note:'같은 세션 재진입'}];
 function resetDemoDay(){
   Object.keys(DAY_MEALS).forEach(k=>delete DAY_MEALS[k]); Object.keys(ans).forEach(k=>delete ans[k]);
-  FIRST_DONE = false; coachReady = false; PLAN = null; CUR_CASE = null; lock = false; SESSION_ROT = null; SESSION_INDEX = 0;
+  FIRST_DONE = false; coachReady = false; PLAN = null; CUR_CASE = null; lock = false; SESSION_ROT = null; SESSION_ROT_MEAL = null; SESSION_INDEX = 0;
   Object.values(Q_ROTATION).forEach(q=>delete q.askedFor); Q_ACUTE.forEach(q=>delete q.askedFor);
   if(typeof resetDayGoals==='function') resetDayGoals();
   DEMO_NOW = new Date(); DEMO_NOW.setHours(4,0,0,0); LAST_MEAL = lastMealLabel(4);   /* 세션 시작 시각에서 출발 */
@@ -5031,9 +5046,9 @@ function mealCardHtml(nm, v, attr){
        ${a && a.v!=='skip' ? `<div class="a-sub">언제쯤 드셨나요</div><div class="a-opts row">${v.timeQ ? chips(v.timeQ,'mealClock') : ''}</div>` : ''}`;
   const open = OPEN_EDIT.has(nm);   /* 답이 없거나 시각이 비어 있으면 바로 펼친다 */
   return `<section class="a-card a-meal${open?' open':''}" data-meal="${nm}">
-    <div class="a-cat">식이 · ${nm.replace(/^오늘 /,'')}</div>
-    <div class="a-meal-sum"><span>🍚</span><span class="txt">${a || t ? mealSummary(a,t) : '<span class="pend">아직 답하지 않았어요</span>'}</span><button type="button" class="a-editbtn" data-edit="${nm}">${open ? '접기' : a && (a.v === 'skip' || t) ? '수정하기' : '기록하기'}</button></div>
-    <div class="a-edit"${open ? '' : ' hidden'}>${body}</div>
+
+    <div class="meal-review-head"><div><strong class="meal-review-name">${nm}</strong><span class="meal-review-summary">${a || t ? mealSummary(a,t) : '기록 없음'}</span></div><button type="button" class="a-editbtn meal-review-toggle" aria-expanded="${open}" data-edit="${nm}">${open ? '접기' : a && (a.v === 'skip' || t) ? '수정하기' : '기록하기'}</button></div>
+    <div class="a-edit meal-review-fields"${open ? '' : ' hidden'}>${body}</div>
   </section>`;
 }
 function missedMealKeys(){
@@ -5067,7 +5082,7 @@ function renderAns(){
       return `<section class="a-card a-meal${open?' open':''}">
         <div class="a-cat">${q.cat} · ${mealNm.replace(/^오늘 /,'')}</div>
         <div class="a-meal-sum"><span>🍚</span><span class="txt">${sum}</span><button type="button" class="a-editbtn" data-edit="${mealNm}">${open ? '접기' : a && (a.v === 'skip' || t) ? '수정하기' : '기록하기'}</button></div>
-        <div class="a-edit"${open ? '' : ' hidden'}>
+        <div class="a-edit meal-review-fields"${open ? '' : ' hidden'}>
           <div class="a-sub first">얼마나 드셨나요</div>
           <div class="a-opts row">${ansOptHtml(q,i)}</div>
           ${timeQ && a && a.v!=='skip' ? `<div class="a-sub">언제쯤 드셨나요</div><div class="a-opts row">${ansOptHtml(timeQ, QUESTIONS.indexOf(timeQ))}</div>` : ''}
@@ -5106,6 +5121,7 @@ function renderAns(){
       const v = DAY_MEALS[label] ||= {label};
       const q = key==='meal' ? Q_ACUTE[0] : v.timeQ, o = key==='skip' ? SKIP_OPT : q.opts[el.dataset.o];
       if(!applyMealEdit(v, key, o)) return;
+      if(key === 'mealClock' || v.meal?.v === 'skip') OPEN_EDIT.delete(mealShown(label));
       PLAN = null; renderQ(); renderAns();
     };
   });

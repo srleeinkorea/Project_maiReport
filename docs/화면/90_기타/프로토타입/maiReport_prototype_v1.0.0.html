@@ -550,6 +550,16 @@ html.embed .app > .perm,html.embed .app > .check-sub,html.embed .app > .confirm,
 .a-cat{font-size:var(--t-mini);font-weight:600;color:var(--brand);margin-bottom:6px;line-height:1.4}
 .a-q{font-size:var(--t-h2);font-weight:600;line-height:1.5;margin-bottom:14px;letter-spacing:-.02em}
 .a-opts{display:flex;flex-direction:column;gap:8px}
+.meal-review-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.meal-review-name{display:block;font-size:15px;color:var(--ink-1);font-weight:750}
+.meal-review-summary{display:block;margin-top:4px;font-size:13px;color:var(--ink-2);line-height:1.45}
+.meal-review-toggle{flex:none;padding:8px 12px;border:1px solid var(--brand);border-radius:9px;background:var(--brand-soft);color:var(--ink-1);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.meal-review-fields{border-top:1px solid var(--line,#dfe5ef);margin-top:14px;padding-top:12px}
+.meal-review-fields p{margin:0 0 8px;font-size:13px;font-weight:700}
+.meal-review-fields .a-opts + p{margin-top:14px}
+.meal-review-fields .a-opt{width:100%;font:inherit;text-align:left}
+.meal-review-fields .a-opt[aria-pressed="true"]{background:var(--brand-soft);border-color:var(--brand);font-weight:700}
+
 .a-opt{display:flex;align-items:center;gap:10px;padding:13px 14px;border-radius:var(--r-in);background:var(--fill);border:1.5px solid transparent;font-size:var(--t-body);font-weight:500;color:var(--ink-2);cursor:pointer;transition:all .15s;line-height:1.4}
 .a-opt .f{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:var(--t-mini);color:#fff;flex-shrink:0;line-height:1}
 .a-opt.good .f{background:#7ED09A}.a-opt.okay .f{background:#F2C24B}
@@ -3482,7 +3492,7 @@ const mealReviewDate = new Date();
 if(mealReviewDate.getHours() < 4) mealReviewDate.setDate(mealReviewDate.getDate() - 1);
 const mealReviewKey = 'mai-prototype-meal-review-' + mealReviewDate.toLocaleDateString('sv-SE');
 function readPrototypeAnswers(key) {
-  try { return JSON.parse(sessionStorage.getItem(key)) || {}; }
+  try { return JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key)) || {}; }
   catch { return {}; }
 }
 const missedMealRecords = readPrototypeAnswers(mealReviewKey);
@@ -3490,6 +3500,7 @@ const previousMealDate = new Date(mealReviewDate);
 previousMealDate.setDate(previousMealDate.getDate() - 1);
 const currentMealKey = LAST_MEAL === '어제 저녁' && new Date().getHours() >= 4
   ? 'mai-prototype-meal-review-' + previousMealDate.toLocaleDateString('sv-SE') : mealReviewKey;
+const currentMealDate = (currentMealKey === mealReviewKey ? mealReviewDate : previousMealDate).toLocaleDateString('sv-SE');
 const currentMealLabel = LAST_MEAL === '어제 저녁' ? '오늘 저녁' : LAST_MEAL;
 const currentMealRecords = currentMealKey === mealReviewKey ? missedMealRecords : readPrototypeAnswers(currentMealKey);
 const rotationKey = mealReviewKey + '-rotation';
@@ -3498,8 +3509,8 @@ function storeCurrentPrototypeMeal() {
   if(amount < 0) return;
   const question = QUESTIONS.find(item => item.id === 'mealClock');
   const time = question?.opts.indexOf(ans.mealClock) ?? -1;
-  currentMealRecords[currentMealLabel] = {amount, ...(time < 0 ? {} : {time, question})};
-  try { sessionStorage.setItem(currentMealKey, JSON.stringify(currentMealRecords)); } catch {}
+  currentMealRecords[currentMealLabel] = {amount, mealDate:currentMealDate, ...(time < 0 ? {} : {time, question})};
+  try { localStorage.setItem(currentMealKey, JSON.stringify(currentMealRecords)); } catch {}
 }
 function restoreCurrentPrototypeMeal() {
   const saved = currentMealRecords[currentMealLabel];
@@ -3521,7 +3532,13 @@ function restoreCurrentPrototypeMeal() {
     }
   }
   const rotation = readPrototypeAnswers(rotationKey);
-  if(rotation.id) QUESTIONS = QUESTIONS.filter(item => !prototypeRotationIds.includes(item.id));
+  if(rotation.id) {
+    const index = QUESTIONS.findIndex(item => prototypeRotationIds.includes(item.id));
+    if(index >= 0) {
+      if(rotation.pending && rotation.meal === currentMealKey + ':' + currentMealLabel) QUESTIONS[index] = rotation.question;
+      else QUESTIONS.splice(index, 1);
+    }
+  }
   qi = QUESTIONS.findIndex(item => !ans[item.id]);
   if(qi < 0) qi = QUESTIONS.length;
 }
@@ -3531,37 +3548,63 @@ const missedMealList = () => missedMealsAt(new Date().getHours()).map(label =>
   new Date().getHours() < 4 ? label.replace('어제', '오늘') : label
 );
 function saveMissedMealRecords() {
-  try { sessionStorage.setItem(mealReviewKey, JSON.stringify(missedMealRecords)); } catch {}
+  try { localStorage.setItem(mealReviewKey, JSON.stringify(missedMealRecords)); } catch {}
 }
-function missedMealReview(items, records, amounts, times, update) {
-  return items.map(label => {
-    const record = records[label] || {};
+let editingMeal = null;
+function mealReviewSummary(record, label) {
+  if(record?.amount == null) return '기록 없음';
+  const amount = reviewMealOptions[record.amount];
+  if(record.amount === 2) return amount;
+  const time = record.question?.opts[record.time]?.label || missedMealTimes(label)[record.time];
+  return amount + ' · ' + (time || '시각 미기록');
+}
+function missedMealReview() {
+  return missedMealList().map(label => {
+    const record = missedMealRecords[label] || {};
     const complete = record.amount === 2 || (record.amount != null && record.time != null);
-    const open = record.open ? ' open' : '';
+    const open = editingMeal === label;
+    const displayLabel = new Date().getHours() < 4 ? label.replace(/^오늘 /, '어제 ') : label;
     const buttons = (values, field) => values.map((value, index) =>
-      `<button type="button" class="a-opt chip action secondary" data-record-field="${field}" data-record-value="${index}" aria-pressed="${record[field] === index}">${value}</button>`
+      `<button type="button" class="a-opt" data-record-field="${field}" data-record-value="${index}" aria-pressed="${record[field] === index}">${value}</button>`
     ).join('');
-    const summary = complete ? [amounts[record.amount], record.time == null ? '' : times(label)[record.time]].filter(Boolean).join(' · ') :
-      record.amount == null ? '아직 기록하지 않았어요' : '식사 시각을 기록해 주세요';
-    return `<details class="a-card card review-row" data-record-meal="${label}"${open}>
-      <summary>${new Date().getHours() < 4 ? label.replace(/^오늘 /, '어제 ') : label} · ${complete ? '수정하기' : '기록하기'}</summary>
-      <p>${summary}</p><div class="a-opts chips">${buttons(amounts, 'amount')}</div>
-      ${record.amount != null && record.amount !== 2 ? `<p>언제쯤 드셨어요?</p><div class="a-opts chips">${buttons(times(label), 'time')}</div>` : ''}
-      </details>`;
+    const times = record.question ? record.question.opts.map(option => option.label) : missedMealTimes(label);
+    return `<section class="a-card" data-record-meal="${label}">
+      <div class="meal-review-head"><div><strong class="meal-review-name">${displayLabel}</strong>
+      <span class="meal-review-summary" aria-live="polite">${mealReviewSummary(record,label)}</span></div>
+      <button type="button" class="meal-review-toggle" data-record-toggle aria-expanded="${open}">${open ? '닫기' : complete ? '수정하기' : record.amount == null ? '기록하기' : '시각 기록'}</button></div>
+      ${open ? `<div class="meal-review-fields"><p>평소만큼 드셨나요?</p><div class="a-opts">${buttons(reviewMealOptions,'amount')}</div>
+        ${record.amount != null && record.amount !== 2 ? `<p>언제쯤 드셨어요?</p><div class="a-opts">${buttons(times,'time')}</div>` : ''}</div>` : ''}
+      </section>`;
   }).join('');
 }
-function bindMissedMealReview(root, records, onChange) {
+function bindMissedMealReview(root) {
+  root.querySelectorAll('[data-record-toggle]').forEach(button => {
+    button.onclick = () => {
+      const label = button.closest('[data-record-meal]').dataset.recordMeal;
+      editingMeal = editingMeal === label ? null : label;
+      renderAns();
+    };
+  });
   root.querySelectorAll('[data-record-field]').forEach(button => {
     button.onclick = () => {
       const label = button.closest('[data-record-meal]').dataset.recordMeal;
-      const record = records[label] ||= {};
+      const record = missedMealRecords[label] ||= {};
       const field = button.dataset.recordField;
       record[field] = Number(button.dataset.recordValue);
+      record.mealDate = mealReviewDate.toLocaleDateString('sv-SE');
       if(field === 'amount' && record.amount === 2) delete record.time;
-      record.open = true;
-      onChange();
+      if(field === 'time' || record.amount === 2) editingMeal = null;
+      saveMissedMealRecords(); renderQ(); renderAns();
     };
   });
+}
+function priorDinnerReview() {
+  if(LAST_MEAL === '어제 저녁') return '';
+  const key = 'mai-prototype-meal-review-' + previousMealDate.toLocaleDateString('sv-SE');
+  const record = readPrototypeAnswers(key)['오늘 저녁'];
+  if(!record) return '';
+  return `<section class="a-card" data-prior-dinner><strong class="meal-review-name">어제 저녁</strong>
+      <span class="meal-review-summary">${previousMealDate.toLocaleDateString('sv-SE')} · ${mealReviewSummary(record,'오늘 저녁')}</span></section>`;
 }
 function missedMealTimes(label) {
   if(label.endsWith('아침')) return ['7시 이전','7시~8시','8시 이후'];
@@ -3746,6 +3789,11 @@ function renderQ(){
     return;
   }
   const q = QUESTIONS[qi];
+  if(prototypeRotationIds.includes(q.id)){
+    try { localStorage.setItem(rotationKey, JSON.stringify({
+      id:q.id, pending:true, meal:currentMealKey + ':' + currentMealLabel, question:q
+    })); } catch {}
+  }
   el.innerHTML = `<section class="q-card">
     <div class="q-row">
       <div class="q-tx"><div class="q-step">오늘의 질문 · ${qi+1}/${QUESTIONS.length}</div><h1>${q.text}</h1></div>
@@ -3782,7 +3830,7 @@ function pick(q,o,btn){
   }
   if(q.id === 'meal' || q.id === 'mealClock') storeCurrentPrototypeMeal();
   if(prototypeRotationIds.includes(q.id)) {
-    try { sessionStorage.setItem(rotationKey, JSON.stringify({id:q.id})); } catch {}
+    try { localStorage.setItem(rotationKey, JSON.stringify({id:q.id})); } catch {}
   }
   btn.parentElement.querySelectorAll('.q-opt').forEach(b=>{ if(b!==btn) b.classList.add('dim'); });
   btn.classList.add('on');
@@ -4604,17 +4652,15 @@ function observingReason(){
 function renderAns(){
   document.getElementById('ansBody').innerHTML =
     `<p class="a-note">놓친 끼니는 여기에서 기록할 수 있어요.</p>` +
-    missedMealReview(missedMealList(), missedMealRecords, reviewMealOptions, missedMealTimes) +
+    priorDinnerReview() + missedMealReview() +
     QUESTIONS.map((q,i)=>`<section class="a-card">
       <div class="a-cat">${q.cat}</div>
-      <div class="a-q">${q.text.replace(/<br>/g,' ')}</div>
+      <div class="a-q">${q.text.replace(/<br>/g,' ')}</div>${q.id === 'meal' ? `<p class="meal-review-summary">식사 날짜 ${currentMealDate}</p>` : ''}
       <div class="a-opts">${q.opts.map((o,j)=>
         `<div class="a-opt ${o.tone} ${ans[q.id]&&ans[q.id].v===o.v?'on':''}" data-q="${i}" data-o="${j}">
           <span class="f">${q.kind==='time' ? '🕐' : o.f}</span>${o.label}${q.kind==='time' && o.sub ? ' · '+o.sub : ''}</div>`).join('')}</div>
     </section>`).join('');
-  bindMissedMealReview(document.getElementById('ansBody'), missedMealRecords, () => {
-    saveMissedMealRecords(); renderQ(); renderAns();
-  });
+  bindMissedMealReview(document.getElementById('ansBody'));
   document.querySelectorAll('#ansBody .a-opt[data-q]').forEach(el=>{
     el.onclick = ()=>{
       const q = QUESTIONS[el.dataset.q], o = q.opts[el.dataset.o];
@@ -8188,7 +8234,7 @@ const DEMO_AI_REPORT_REGISTERED = false;
 let hasAiReport = DEMO_AI_REPORT_REGISTERED;
 function refreshHome(){
   QUESTIONS = pickQuestions();
-  if(qi >= QUESTIONS.length && !allDone()) qi = 0;
+  restoreCurrentPrototypeMeal();
   renderQ(); renderCoach(); renderGoals(); renderMetrics();
 }
 
