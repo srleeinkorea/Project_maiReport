@@ -3478,6 +3478,103 @@ function lastMealLabel(h){
   return '오늘 저녁';
 }
 const LAST_MEAL = lastMealLabel();
+const mealReviewDate = new Date();
+if(mealReviewDate.getHours() < 4) mealReviewDate.setDate(mealReviewDate.getDate() - 1);
+const mealReviewKey = 'mai-prototype-meal-review-' + mealReviewDate.toLocaleDateString('sv-SE');
+function readPrototypeAnswers(key) {
+  try { return JSON.parse(sessionStorage.getItem(key)) || {}; }
+  catch { return {}; }
+}
+const missedMealRecords = readPrototypeAnswers(mealReviewKey);
+const previousMealDate = new Date(mealReviewDate);
+previousMealDate.setDate(previousMealDate.getDate() - 1);
+const currentMealKey = LAST_MEAL === '어제 저녁' && new Date().getHours() >= 4
+  ? 'mai-prototype-meal-review-' + previousMealDate.toLocaleDateString('sv-SE') : mealReviewKey;
+const currentMealLabel = LAST_MEAL === '어제 저녁' ? '오늘 저녁' : LAST_MEAL;
+const currentMealRecords = currentMealKey === mealReviewKey ? missedMealRecords : readPrototypeAnswers(currentMealKey);
+const rotationKey = mealReviewKey + '-rotation';
+function storeCurrentPrototypeMeal() {
+  const amount = Q_ACUTE[0].opts.indexOf(ans.meal);
+  if(amount < 0) return;
+  const question = QUESTIONS.find(item => item.id === 'mealClock');
+  const time = question?.opts.indexOf(ans.mealClock) ?? -1;
+  currentMealRecords[currentMealLabel] = {amount, ...(time < 0 ? {} : {time, question})};
+  try { sessionStorage.setItem(currentMealKey, JSON.stringify(currentMealRecords)); } catch {}
+}
+function restoreCurrentPrototypeMeal() {
+  const saved = currentMealRecords[currentMealLabel];
+  if(saved && Q_ACUTE[0].opts[saved.amount]) {
+    ans.meal = Q_ACUTE[0].opts[saved.amount];
+    if(ans.meal.v !== 'skip') {
+      const question = saved.question || mealTimeQuestion();
+      if(saved.time != null) {
+        ans.mealClock = saved.question ? question.opts[saved.time] : {
+          ...question.opts[saved.time], label: missedMealTimes(currentMealLabel)[saved.time],
+          clock: missedMealTimes(currentMealLabel)[saved.time]
+        };
+        question.opts[saved.time] = ans.mealClock;
+      }
+      QUESTIONS.splice(1, 0, question);
+    }
+    if(currentMealKey !== mealReviewKey || ans.meal.v === 'skip') {
+      QUESTIONS = QUESTIONS.filter(item => !prototypeRotationIds.includes(item.id));
+    }
+  }
+  const rotation = readPrototypeAnswers(rotationKey);
+  if(rotation.id) QUESTIONS = QUESTIONS.filter(item => !prototypeRotationIds.includes(item.id));
+  qi = QUESTIONS.findIndex(item => !ans[item.id]);
+  if(qi < 0) qi = QUESTIONS.length;
+}
+const prototypeRotationIds = ['protein','veg','sweet','salt','pace','fat','mealTime'];
+const reviewMealOptions = ['충분히 먹음','적게 · 몇 입만','못 먹거나 거름'];
+const missedMealList = () => missedMealsAt(new Date().getHours()).map(label =>
+  new Date().getHours() < 4 ? label.replace('어제', '오늘') : label
+);
+function saveMissedMealRecords() {
+  try { sessionStorage.setItem(mealReviewKey, JSON.stringify(missedMealRecords)); } catch {}
+}
+function missedMealReview(items, records, amounts, times, update) {
+  return items.map(label => {
+    const record = records[label] || {};
+    const complete = record.amount === 2 || (record.amount != null && record.time != null);
+    const open = record.open ? ' open' : '';
+    const buttons = (values, field) => values.map((value, index) =>
+      `<button type="button" class="a-opt chip action secondary" data-record-field="${field}" data-record-value="${index}" aria-pressed="${record[field] === index}">${value}</button>`
+    ).join('');
+    const summary = complete ? [amounts[record.amount], record.time == null ? '' : times(label)[record.time]].filter(Boolean).join(' · ') :
+      record.amount == null ? '아직 기록하지 않았어요' : '식사 시각을 기록해 주세요';
+    return `<details class="a-card card review-row" data-record-meal="${label}"${open}>
+      <summary>${new Date().getHours() < 4 ? label.replace(/^오늘 /, '어제 ') : label} · ${complete ? '수정하기' : '기록하기'}</summary>
+      <p>${summary}</p><div class="a-opts chips">${buttons(amounts, 'amount')}</div>
+      ${record.amount != null && record.amount !== 2 ? `<p>언제쯤 드셨어요?</p><div class="a-opts chips">${buttons(times(label), 'time')}</div>` : ''}
+      </details>`;
+  }).join('');
+}
+function bindMissedMealReview(root, records, onChange) {
+  root.querySelectorAll('[data-record-field]').forEach(button => {
+    button.onclick = () => {
+      const label = button.closest('[data-record-meal]').dataset.recordMeal;
+      const record = records[label] ||= {};
+      const field = button.dataset.recordField;
+      record[field] = Number(button.dataset.recordValue);
+      if(field === 'amount' && record.amount === 2) delete record.time;
+      record.open = true;
+      onChange();
+    };
+  });
+}
+function missedMealTimes(label) {
+  if(label.endsWith('아침')) return ['7시 이전','7시~8시','8시 이후'];
+  if(label.endsWith('점심')) return ['1시 이후','12시~1시 사이','12시 이전'];
+  return ['7시 이전','7시~9시','9시 이후'];
+}
+function missedMealsAt(hour) {
+  if(hour < 4) return ['어제 아침','어제 점심'];
+  if(hour < 12) return [];
+  if(hour < 17) return ['오늘 아침'];
+  return ['오늘 아침','오늘 점심'];
+}
+
 /* 식사 시각 단계(10-13 확정) — 고정 식사 질문에 「충분히 먹음 · 적게 · 몇 입만」으로 답하면 같은 자리에서
    「{끼니}은 언제쯤 드셨어요?」를 이어 묻는다. 질문 1개로 센다(식사 1/5 → 시각 2/5). 버튼 3개 · 건너뛰기 없음 · 점수 없음.
    점심·저녁 버튼은 답한 시각을 10분 단위로 내린 뒤 1시간씩 거꾸로 세고, 선택지 상한 시각(점심 14시 · 저녁 21시)을 넘으면 그 시각에 답한 것과 같은 선택지를 보여 주며
@@ -3597,7 +3694,7 @@ let QUESTIONS = [Q_ACUTE[0], rotationQuestion(), Q_FATIGUE, Q_BASE[0]];
 const ans = {};
 let qi = 0, lock = false;
 const answered = ()=>Object.keys(ans).length;
-const allDone  = ()=>answered() === QUESTIONS.length;
+const allDone = () => QUESTIONS.every(question => ans[question.id]);
 
 /* 오늘의 질문 히어로 — 답변 톤(good/okay/bad)에 따라 배경 색조가 바뀐다. 얼굴 이모지 카드 3개, 선택 시 테두리 강조·나머지 흐림. */
 /* 얼굴 아이콘은 기기 이모지 대신 SVG로 그려 색을 통일한다(초록·노랑·분홍) */
@@ -3638,7 +3735,10 @@ function renderQ(){
       </div>
       <button class="q-done" id="qDone">
         <span class="ck">✓</span>
-        <span class="tx"><b>오늘 답변 모두 보기</b><small>오늘의 몸 상태를 계속 유지해 봐요!</small></span>
+        <span class="tx"><b>오늘 답변 모두 보기</b><small>${missedMealList().some(key => {
+          const record = missedMealRecords[key];
+          return record?.amount == null || (record.amount !== 2 && record.time == null);
+        }) ? '아직 기록하지 않은 끼니가 있어요' : '끼니 기록과 오늘 답변을 볼 수 있어요'}</small></span>
         <span class="ch">›</span>
       </button>
     </section>`;
@@ -3680,10 +3780,14 @@ function pick(q,o,btn){
     QUESTIONS = QUESTIONS.filter(x=>!rot.includes(x.id));
     rot.forEach(k=>{ delete ans[k]; });
   }
+  if(q.id === 'meal' || q.id === 'mealClock') storeCurrentPrototypeMeal();
+  if(prototypeRotationIds.includes(q.id)) {
+    try { sessionStorage.setItem(rotationKey, JSON.stringify({id:q.id})); } catch {}
+  }
   btn.parentElement.querySelectorAll('.q-opt').forEach(b=>{ if(b!==btn) b.classList.add('dim'); });
   btn.classList.add('on');
   setHeroTone(o.tone==='neutral' ? heroTone : o.tone);
-  setTimeout(()=>{ qi++; lock=false; renderQ(); sync(); }, 500);
+  setTimeout(()=>{ qi = QUESTIONS.findIndex(item => !ans[item.id]); lock=false; renderQ(); sync(); }, 500);
 }
 
 /* ════════════════════════════════════════════════════════════
@@ -4499,7 +4603,8 @@ function observingReason(){
 /* 답변 보기 화면 */
 function renderAns(){
   document.getElementById('ansBody').innerHTML =
-    `<p class="a-note">답변을 다시 선택하면 코칭과 목표에 바로 반영돼요.</p>` +
+    `<p class="a-note">놓친 끼니는 여기에서 기록할 수 있어요.</p>` +
+    missedMealReview(missedMealList(), missedMealRecords, reviewMealOptions, missedMealTimes) +
     QUESTIONS.map((q,i)=>`<section class="a-card">
       <div class="a-cat">${q.cat}</div>
       <div class="a-q">${q.text.replace(/<br>/g,' ')}</div>
@@ -4507,11 +4612,24 @@ function renderAns(){
         `<div class="a-opt ${o.tone} ${ans[q.id]&&ans[q.id].v===o.v?'on':''}" data-q="${i}" data-o="${j}">
           <span class="f">${q.kind==='time' ? '🕐' : o.f}</span>${o.label}${q.kind==='time' && o.sub ? ' · '+o.sub : ''}</div>`).join('')}</div>
     </section>`).join('');
-  document.querySelectorAll('.a-opt').forEach(el=>{
+  bindMissedMealReview(document.getElementById('ansBody'), missedMealRecords, () => {
+    saveMissedMealRecords(); renderQ(); renderAns();
+  });
+  document.querySelectorAll('#ansBody .a-opt[data-q]').forEach(el=>{
     el.onclick = ()=>{
       const q = QUESTIONS[el.dataset.q], o = q.opts[el.dataset.o];
       if(ans[q.id] && ans[q.id].v===o.v) return;
-      ans[q.id] = o; sync(); renderAns();
+      ans[q.id] = o;
+      if(q.id === 'meal') {
+        if(o.v === 'skip') {
+          QUESTIONS = QUESTIONS.filter(item => item.id !== 'mealClock');
+          delete ans.mealClock;
+        } else if(!QUESTIONS.some(item => item.id === 'mealClock')) {
+          QUESTIONS.splice(QUESTIONS.indexOf(q) + 1, 0, mealTimeQuestion());
+        }
+      }
+      if(q.id === 'meal' || q.id === 'mealClock') storeCurrentPrototypeMeal();
+      sync(); renderAns();
     };
   });
 }
@@ -8189,6 +8307,7 @@ document.getElementById('gLink').onclick = ()=>{ navs.forEach((b,i)=>b.classList
 
 setBell();   /* 안 읽은 알림이 있으면 점이 보인다 */
 applyCaseData(hasAiReport ? 'sick' : 'well');   /* 등록 전에는 평소 주, 등록 후에는 발병 주 */
+restoreCurrentPrototypeMeal();
 renderQ(); renderCoach(); renderGoals(); renderMetrics(); renderDateStrip();
 renderDaily(); renderMetricPane(); renderGoalPane(); renderHosp(); renderMore(); refreshHome();
 

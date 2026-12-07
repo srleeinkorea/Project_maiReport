@@ -3578,10 +3578,8 @@ function lastMealLabel(h){
   return '오늘 저녁';
 }
 /* 시연: 기획서 그림과 같은 오후 1:20(점심)에서 시작한다. 질문 카드 위 「시연 시각」 버튼으로 끼니를 바꿀 수 있다 */
-/* 끼니 경계(10-16 결정) — 자정~8시 어제 저녁, 8시~12시 오늘 아침, 12~17시 점심, 17시~자정 저녁.
-   현행 10시에서 8시로 내렸다. 아침 분포(7시 40분 전후, 8시 이후 1/3)에서 아직 안 먹은 아침을 묻는 일을 줄이면서,
-   7시대 출근길 진입자에게는 어제 저녁을 물어 저녁 식후 칸을 받는다 */
-const BREAKFAST_FROM = 8;
+/* 홈 질문은 10시 아침, 12시 점심, 17시 저녁으로 전환한다. */
+const BREAKFAST_FROM = 10;
 let DEMO_NOW = new Date(); DEMO_NOW.setHours(13,20,0,0);
 let LAST_MEAL = lastMealLabel(DEMO_NOW.getHours());
 /* 식사 시각 단계(10-13 확정) — 고정 식사 질문에 「충분히 먹음 · 적게 · 몇 입만」으로 답하면 같은 자리에서
@@ -3685,7 +3683,6 @@ function mealShown(key, when){
   return (off === 0 ? '오늘' : off === -1 ? '어제' : '그저께') + ' ' + base;
 }
 const sessMin = d => ((d.getHours() < 4 ? d.getHours() + 24 : d.getHours()) * 60 + d.getMinutes());   /* 세션 기준 분(자정~4시는 +24시간) */
-const REASK_GAP_MIN = 90;   /* 거름 답 뒤 이만큼 지나 같은 끼니로 다시 들어오면 한 번 다시 묻는다 */
 function stashMeal(){
   if(ans.meal){ const prev = DAY_MEALS[LAST_MEAL] || {}; DAY_MEALS[LAST_MEAL] = { meal: ans.meal, mealClock: ans.mealClock || null, timeQ: QUESTIONS.find(q=>q.id==='mealClock') || null, solo: false, at: prev.carried ? prev.at : sessMin(DEMO_NOW), reasked: !!prev.reasked, carried: !!prev.carried }; }
 }
@@ -3706,7 +3703,7 @@ function timeQuestionFor(label){
 }
 function setDemoTime(h,m){
   stashMeal();
-  /* 4시 세션 경계 — 4~8시 칸으로 「들어가면」 새 하루다. 오늘 답(첫 묶음 완료 · 코칭 · 목표)은 비우고,
+  /* 4시 세션 경계 — 4~10시 칸으로 「들어가면」 새 하루다. 오늘 답(첫 묶음 완료 · 코칭 · 목표)은 비우고,
      전날 저녁 답은 끼니 키(식사 날짜 + 저녁)가 같으므로 「어제 저녁」 답으로 그대로 가져온다(엔진의 답 재사용 규칙) */
   const prevH = DEMO_NOW.getHours();
   const inDawn = x => x >= 4 && x < BREAKFAST_FROM;
@@ -3720,10 +3717,6 @@ function setDemoTime(h,m){
   const firstSession = Object.keys(DAY_MEALS).filter(k=>!DAY_MEALS[k].carried).length === 0 && answered() === 0;
   DEMO_NOW = new Date(); DEMO_NOW.setHours(h,m,0,0);
   LAST_MEAL = lastMealLabel(h);
-  /* 10-16 결정 — 어제 저녁을 이미 답한 사람이 6~8시에 들어오면 어제 저녁 대신 「오늘 아침」을 묻는다(물을 게 없는 빈 화면 대신).
-     4~6시는 아침을 묻기엔 일러 그대로 둔다. 7시대에 아직 안 먹어 「거름」을 눌러도, 1시간 반 뒤 아침 시간대에 다시 오면 한 번 다시 묻는 규칙이 보정한다 */
-  const EARLY_BREAKFAST_FROM = 6;
-  if(LAST_MEAL==='어제 저녁' && h >= EARLY_BREAKFAST_FROM && DAY_MEALS['어제 저녁'] && DAY_MEALS['어제 저녁'].carried && DAY_MEALS['어제 저녁'].meal) LAST_MEAL = '오늘 아침';
   /* 끼니 이름이 들어간 질문 글은 아직 답하지 않은 것만 새 끼니로 맞춘다(답한 질문은 물었을 때 글 그대로) */
   delete ans.meal; delete ans.mealClock;
   const fix = q=>{ if(!ans[q.id]) q.text = q.text.replace(/^(그저께 저녁|어제 저녁|오늘 아침|오늘 점심|오늘 저녁)/, mealShown(LAST_MEAL)); };
@@ -3738,21 +3731,28 @@ function setDemoTime(h,m){
     const carried = DAY_MEALS['어제 저녁'];
     if(carried && carried.carried && LAST_MEAL==='어제 저녁'){   /* 전날 밤에 답한 저녁 → 어제 저녁 질문은 이미 답한 것으로(가져온 표시는 유지) */
       ans.meal = carried.meal; if(carried.mealClock) ans.mealClock = carried.mealClock;
-      if(carried.timeQ && carried.meal.v!=='skip') QUESTIONS.splice(1, 0, carried.timeQ);
+      if(carried.meal.v!=='skip') QUESTIONS.splice(1, 0, carried.mealClock && carried.timeQ ? carried.timeQ : mealTimeQuestion());
     }
   }
   else {
     /* 두 번째 끼니부터도 같은 식사 질문(양) → 꼬리 질문(시각) 쌍이다(10-16 결정). 회전 · 활동 · 수면은 답과 함께 그대로 */
     QUESTIONS = [Q_ACUTE[0], ...keep];
-    const now = sessMin(DEMO_NOW);
-    if(saved && saved.meal && saved.meal.v==='skip' && !saved.reasked && saved.at != null && now - saved.at >= REASK_GAP_MIN){
-      /* 「못 먹거나 거름」 뒤 한참 지나 같은 끼니로 다시 들어옴 — 늦게 먹었을 수 있으니 한 번만 다시 묻는다(예: 저녁 7:30 거름 → 새벽 1:30).
-         질문 글과 선택지는 고정 질문 그대로 둔다(문구를 바꾸지 않음) */
-      saved.reasked = true;
-    } else if(saved){   /* 이미 답한 끼니로 돌아오면 그 답을 다시 쓴다 */
+    if(saved){   /* 이미 답한 끼니로 돌아오면 그 답을 다시 쓴다 */
       ans.meal = saved.meal; if(saved.mealClock) ans.mealClock = saved.mealClock;
-      if(saved.timeQ && saved.meal && saved.meal.v!=='skip') QUESTIONS.splice(1, 0, saved.timeQ);
+      if(saved.meal && saved.meal.v!=='skip') QUESTIONS.splice(1, 0, saved.mealClock && saved.timeQ ? saved.timeQ : mealTimeQuestion());
     }
+  }
+  const currentMeal = ans.meal;
+  if(SESSION_ROT && !ans[SESSION_ROT.id] && (!currentMeal || currentMeal.v !== 'skip')){
+    QUESTIONS = QUESTIONS.filter(q => q !== SESSION_ROT);
+    const tail = QUESTIONS.findIndex(q => q.id === 'mealClock');
+    QUESTIONS.splice((tail < 0 ? QUESTIONS.findIndex(q => q.id === 'meal') : tail) + 1, 0, SESSION_ROT);
+  }
+  if(!currentMeal && !QUESTIONS.some(q => q.id === 'meal')){
+    QUESTIONS = QUESTIONS.filter(q => !MEAL_BOUND_IDS.includes(q.id) || ans[q.id]);
+  }
+  if(currentMeal && !ans[SESSION_ROT?.id]){
+    if(currentMeal.v === 'skip' || (saved?.carried && saved.mealClock)) QUESTIONS = QUESTIONS.filter(q => q !== SESSION_ROT);
   }
   PLAN = null; lock = false;
   const next = QUESTIONS.findIndex(q=>!ans[q.id]); qi = next<0 ? 0 : next;
@@ -3775,7 +3775,7 @@ function renderSidePanel(){
   const isStep = (h,m)=>!inNext && steps.some(st=>st.h===h && st.m===m);
   const c = CUR_CASE ? DEMO_CASES[CUR_CASE] : null;
   el.innerHTML = `
-    <div class="side-h"><b>식이 끼니 검증용 프로토타입</b><small>끼니마다 식사 양 → 시각 · 4시 세션 · 4~8시 어제 저녁 · 8시부터 아침 · 코칭 · 목표는 처음 답한 묶음 기준</small></div>
+    <div class="side-h"><b>식이 끼니 검증용 프로토타입</b><small>접속 시간대의 끼니만 질문 · 오전 10시부터 아침 · 놓친 끼니는 답변 화면에서 기록 · 코칭 · 목표는 처음 답한 묶음 기준</small></div>
     <div class="side-sec">시나리오</div>
     ${Object.entries(DEMO_CASES).map(([k,v])=>`<button type="button" class="side-case ${CUR_CASE===k?'on':''}" data-case="${k}"><b>${k} · ${v.nm}</b>${CUR_CASE===k ? `<span>${v.desc}</span>` : ''}</button>`).join('')}
     <div class="side-sec">답하는 방식</div>
@@ -3802,10 +3802,6 @@ function rotationQuestion(){
   try { key = CUR_CASE; day = SESSION_INDEX; } catch(e) { key = null; }   /* 페이지 로드 중(선언 전)에는 원본 방식 */
   if(!key) return rotationQuestionByHistory();
   const hour = DEMO_NOW.getHours();
-  /* 10-16 결정 — 새벽 4~8시에 들어왔고 어제 저녁 답을 전날 세션에서 가져왔으면, 그 저녁에 대한 회전 질문은 다시 묻지 않는다
-     (어젯밤에 고정 + 회전을 이미 답함). 식이에서 나올 수 있는 건 「어젯밤 야식」 하나뿐이다 */
-  const carriedDinner = DAY_MEALS['어제 저녁'] && DAY_MEALS['어제 저녁'].carried && DAY_MEALS['어제 저녁'].meal;
-  if(hour >= 4 && hour < BREAKFAST_FROM && carriedDinner) return Q_ROTATION[8];
   const cands = Object.values(Q_ROTATION).filter(q=>q.id!=='mealTime' || (hour>=4 && hour<10));
   const seed = key.charCodeAt(0) + (day || 0) * 3;
   return cands[seed % cands.length];
@@ -3851,10 +3847,6 @@ function planSegments(){
   if(YD_Q && ans.ydMeal && !ids.includes('ydClock')) ids.splice(1, 0, 'ydClock');   /* 안 먹음으로 빠진 어제 저녁 칸도 자리 유지 */
   if(!PLAN || ids.some(id=>!PLAN.some(s=>s.id===id))){
     PLAN = [];
-    /* 오늘 먼저 답한 끼니(예: 아침에 답한 어제 저녁)는 완료된 쌍으로 앞에 둔다 */
-    Object.entries(DAY_MEALS).forEach(([nm,v])=>{ if(nm===LAST_MEAL) return;
-      if(!v.solo) PLAN.push({id:'meal@'+nm, fixed:'done'});
-      PLAN.push({id:'mealClock@'+nm, fixed: v.mealClock ? 'done' : 'auto'}); });
     ids.forEach(id=>{ PLAN.push({id}); if(id==='meal') PLAN.push({id:'mealClock'}); });
   }
   return PLAN;
@@ -3928,7 +3920,7 @@ function renderQ(){
     const dinnerDone = LAST_MEAL==='오늘 저녁' ? !!ans.meal : !!(DAY_MEALS['오늘 저녁'] && DAY_MEALS['오늘 저녁'].meal);
     const nextMeal = LAST_MEAL==='어제 저녁' || LAST_MEAL==='오늘 아침' ? (LAST_MEAL==='어제 저녁' ? '아침' : '점심') : LAST_MEAL==='오늘 점심' ? '저녁' : null;
     const h1 = dinnerDone ? '잘 했어요 👍<br>오늘 질문을 모두 마쳤어요!' : `지금 질문은 다 답했어요 👍<br>${nextMeal} 드신 뒤에 짧게 다시 여쭐게요`;
-    const sub = dinnerDone ? '오늘의 몸 상태를 계속 유지해 봐요!' : '지금까지 답한 끼니와 질문을 볼 수 있어요';
+    const sub = missedMealKeys().some(key => !DAY_MEALS[key]?.meal || (DAY_MEALS[key].meal.v !== 'skip' && !DAY_MEALS[key].mealClock)) ? '아직 기록하지 않은 끼니가 있어요' : '지금까지 기록한 끼니와 답변을 볼 수 있어요';
     el.innerHTML = `<section class="q-card">${demoBarHtml()}
       <div class="q-row">
         <div class="q-tx">${progressHtml()}<h1>${h1}</h1></div>
@@ -3936,7 +3928,7 @@ function renderQ(){
       </div>
       <button class="q-done" id="qDone">
         <span class="ck">✓</span>
-        <span class="tx"><b>${dinnerDone ? '오늘 답변 모두 보기' : '오늘 답변 보기'}</b><small>${sub}</small></span>
+        <span class="tx"><b>오늘 답변 모두 보기</b><small>${sub}</small></span>
         <span class="ch">›</span>
       </button>
     </section>`;
@@ -3984,9 +3976,7 @@ function applyPick(q,o){
   }
   /* 거의 못 먹은 끼니에는 그 끼니의 행동을 물을 것이 없다 → 회전 문항을 빼고 넘어간다 */
   if(q.id === 'meal' && o.v === 'skip'){
-    const rot = ['protein','veg','sweet','salt','pace','fat','mealTime'];
-    QUESTIONS = QUESTIONS.filter(x=>!rot.includes(x.id));
-    rot.forEach(k=>{ delete ans[k]; });
+    QUESTIONS = QUESTIONS.filter(x => !MEAL_BOUND_IDS.includes(x.id) || ans[x.id]);
   }
 }
 /* 솔로(시각만) 질문에서 「못 먹거나 걸렀어요」 — 카드 링크와 시나리오 재생이 같이 쓴다 */
@@ -3999,26 +3989,26 @@ function skipSoloMeal(q){
 
 /* ── 시간대별 시나리오(10-16) — 한 번 누르면 그 하루를 처음부터 재생하고 마지막 진입 시각에서 멈춘다.
    각 단계: 들어온 시각 + 그때 나온 질문에 차례로 고른 답(선택지 번호 0~2, 'skip' = 시각만 묻는 끼니를 안 먹음).
-   첫 진입은 식사 양 + 시각 + 회전 + 활동 + 수면, 두 번째 끼니부터는 시각만이다. 페이지를 다시 불러 상태를 비운 뒤 재생한다. ── */
+   각 진입에서 해당 끼니의 식사량과 시각을 확인한다. 식단·보완 질문은 세션당 한 번이다. 페이지를 다시 불러 상태를 비운 뒤 재생한다. ── */
 const DEMO_CASES = {
-  A: { nm:'세 끼 다 들어옴', prevDinner:true, desc:'어젯밤 7:30에 저녁을 답한 사람. 출근길 7:10엔 어제 저녁을 다시 묻지 않고 오늘 아침 양 + 시각 → 회전 · 활동 · 수면 → 점심 12:40 · 저녁 7:30엔 식사 양 + 시각. 목표는 아침 답으로 한 번 생성',
-       steps:[{h:7,m:10,a:[0,1,0,0,1]},{h:12,m:40,a:[0,2]},{h:19,m:30,a:[0,1]}] },
-  B: { nm:'아침 8:30에 처음', desc:'8:30 진입은 「오늘 아침」부터(8시 경계). 어제 저녁은 묻지 않음 → 점심 · 저녁 양 + 시각',
-       steps:[{h:8,m:30,a:[0,1,0,0,1]},{h:12,m:40,a:[0,2]},{h:19,m:30,a:[0,2]}] },
-  C: { nm:'점심에 처음', desc:'오후 1:20에 처음 들어와 점심 양 + 시각 → 저녁 7:30엔 저녁 양 + 시각. 아침 식후 칸은 비어 있음',
+  A: { nm:'세 끼 모두 기록', prevDinner:true, desc:'어제 저녁 답이 있으면 7:10에 다시 묻지 않음. 10:40 아침, 12:40 점심, 19:30 저녁 질문.',
+       steps:[{h:7,m:10,a:[0,1]},{h:10,m:40,a:[0,1,0]},{h:12,m:40,a:[0,2]},{h:19,m:30,a:[0,1]}] },
+  B: { nm:'오전 8:30 첫 접속', desc:'8:30에는 어제 저녁만 질문. 아침 질문은 10시부터.',
+       steps:[{h:8,m:30,a:[0,1,0,0,1]},{h:10,m:40,a:[0,1]},{h:12,m:40,a:[0,2]}] },
+  C: { nm:'점심 첫 접속', desc:'13:20에는 점심만 질문. 놓친 아침은 답변 화면에서 기록.',
        steps:[{h:13,m:20,a:[0,2,0,0,1]},{h:19,m:30,a:[0,2]}] },
-  D: { nm:'저녁 한 번만', desc:'저녁 7:30 한 번 진입. 아침 · 점심 식후 칸은 「모름」으로 빠짐(알림 없는 사용자의 보통 하루)',
+  D: { nm:'저녁 한 번만', desc:'19:30에는 저녁만 질문. 답변 화면에서 아침·점심을 기록할 수 있음.',
        steps:[{h:19,m:30,a:[0,2,0,0,1]}] },
-  E: { nm:'밤늦게 처음', desc:'밤 10:10 첫 진입 → 저녁은 「7시 이전 / 7시~9시 / 9시 이후」 고정 선택지',
+  E: { nm:'밤늦게 첫 접속', desc:'22:10에는 저녁 고정 선택지를 표시.',
        steps:[{h:22,m:10,a:[0,1,0,0,1]}] },
-  F: { nm:'아침 거름 · 저녁 거름', desc:'9:20 아침 「못 먹거나 거름」 → 시각 · 회전 생략 → 점심 양 + 시각 → 저녁 「못 먹거나 거름」(시각 생략). 답변 보기에서 아침을 먹음으로 고치면 시각을 이어 고를 수 있음',
-       steps:[{h:9,m:20,a:[2,0,1]},{h:13,m:20,a:[0,2]},{h:19,m:30,a:[2]}] },
-  H: { nm:'밤 → 새벽 → 다음날', desc:'밤 10:10에 저녁부터 다 답함 → 새벽 1:30은 같은 세션(완료 상태 그대로, 저녁 다시 묻지 않음) → 새벽 5:00은 새 세션: 저녁 답을 어제 저녁으로 재사용하고 회전 · 활동 · 수면만 새로(아침은 아직 안 물음) → 7:10엔 어제 저녁이 답돼 있으니 바로 아침 양 + 시각 → 8:30엔 물을 게 없음',
-       steps:[{h:22,m:10,a:[0,1,0,0,1]},{h:1,m:30,a:[]},{h:5,m:0,a:[0,0,1]},{h:7,m:10,a:[0,1]}] },
-  I: { nm:'저녁 거름 → 새벽에 다시 물음', desc:'저녁 7:30에 「못 먹거나 거름」(아직 안 먹었을 수도) → 새벽 1:30 같은 세션 재진입, 1시간 반 넘게 지나 저녁 식사 질문을 그대로 한 번 다시 물음 → 먹었으면 시각까지',
-       steps:[{h:19,m:30,a:[2,0,1]},{h:1,m:30,a:[0,1]}] },
-  G: { nm:'점심 늦게 답함', desc:'아침에 다 답한 뒤 오후 4:30에 점심 → 상한에 걸려 「1시 이후 / 12시~1시 사이 / 12시 이전」',
-       steps:[{h:8,m:30,a:[0,1,0,0,1]},{h:16,m:30,a:[0,1]}] },
+  F: { nm:'아침과 저녁 결식', desc:'아침 결식이면 식단 질문은 점심으로 이동. 저녁 결식에는 시각을 묻지 않음.',
+       steps:[{h:10,m:40,a:[2,0,1]},{h:13,m:20,a:[0,2,0]},{h:19,m:30,a:[2]}] },
+  H: { nm:'밤 → 새벽 → 다음 날', desc:'완료한 저녁은 자정과 새벽 4시 이후에도 다시 묻지 않음. 아침은 10시부터.',
+       steps:[{h:22,m:10,a:[0,1,0,0,1]},{h:1,m:30,a:[]},{h:5,m:0,a:[0,1]},{h:10,m:40,a:[0,1,0]}] },
+  I: { nm:'저녁 결식 후 재접속', desc:'저녁 결식에 답한 뒤 새벽 1:30에 다시 접속. 변경은 답변 화면에서.',
+       steps:[{h:19,m:30,a:[2,0,1]},{h:1,m:30,a:[]}] },
+  G: { nm:'늦은 점심', desc:'16:30에는 점심만 질문. 오후 2시 이후 고정 선택지를 표시.',
+       steps:[{h:10,m:40,a:[0,1,0,0,1]},{h:16,m:30,a:[0,1]}] },
 };
 let CUR_CASE = null, PLAY_FAST = false, PLAYING = false, SILENT = false, PLAY_GEN = 0, PICK_TIMER = null;   /* PLAY_GEN: 재생 중 다른 시각을 누르면 올려서 진행 중인 재생을 멈춘다 */
 const MANUAL = /manual=1/.test(location.hash);   /* 직접 답하기 — 시나리오의 시각 흐름만 쓰고 답은 사용자가 직접 고른다(자동 누름 · 조용한 적용 없음) */
@@ -5039,16 +5029,25 @@ function mealCardHtml(nm, v, attr){
     ? `<div class="a-sub first">언제쯤 드셨나요</div><div class="a-opts row">${v.timeQ ? chips(v.timeQ,'mealClock') : ''}</div><div class="a-opts row" style="margin-top:8px">${skipChip}</div>`
     : `<div class="a-sub first">얼마나 드셨나요</div><div class="a-opts row">${chips(Q_ACUTE[0],'meal')}</div>
        ${a && a.v!=='skip' ? `<div class="a-sub">언제쯤 드셨나요</div><div class="a-opts row">${v.timeQ ? chips(v.timeQ,'mealClock') : ''}</div>` : ''}`;
-  const open = OPEN_EDIT.has(nm) || (!a && !t) || (a && a.v!=='skip' && !t);   /* 답이 없거나 시각이 비어 있으면 바로 펼친다 */
+  const open = OPEN_EDIT.has(nm);   /* 답이 없거나 시각이 비어 있으면 바로 펼친다 */
   return `<section class="a-card a-meal${open?' open':''}" data-meal="${nm}">
     <div class="a-cat">식이 · ${nm.replace(/^오늘 /,'')}</div>
-    <div class="a-meal-sum"><span>🍚</span><span class="txt">${a || t ? mealSummary(a,t) : '<span class="pend">아직 답하지 않았어요</span>'}</span><button type="button" class="a-editbtn" data-edit="${nm}">${open ? '접기' : '고치기'}</button></div>
+    <div class="a-meal-sum"><span>🍚</span><span class="txt">${a || t ? mealSummary(a,t) : '<span class="pend">아직 답하지 않았어요</span>'}</span><button type="button" class="a-editbtn" data-edit="${nm}">${open ? '접기' : a && (a.v === 'skip' || t) ? '수정하기' : '기록하기'}</button></div>
     <div class="a-edit"${open ? '' : ' hidden'}>${body}</div>
   </section>`;
 }
+function missedMealKeys(){
+  const hour = DEMO_NOW.getHours();
+  if(hour < 4) return ['오늘 아침','오늘 점심'];
+  if(hour < 10) return [];
+  return ['오늘 아침','오늘 점심','오늘 저녁'].slice(0, hour < 12 ? 1 : hour < 17 ? 2 : 3)
+    .filter(key => key !== LAST_MEAL);
+}
 function pastMealCards(){
-  /* 그저께가 된 끼니는 숨긴다(답은 그대로 저장). 「오늘 답변 보기」는 어제 · 오늘 끼니만 — 고쳐도 반영될 곳이 없기 때문 */
-  return Object.entries(DAY_MEALS).filter(([nm])=>nm!==LAST_MEAL && !mealShown(nm).startsWith('그저께')).map(([nm,v])=>{ v.label = nm; return mealCardHtml(mealShown(nm), v, `data-past="${nm}"`); }).join('');
+  return missedMealKeys().map(key => {
+    const meal = DAY_MEALS[key] || {};
+    return mealCardHtml(mealShown(key), meal, `data-past="${key}"`);
+  }).join('');
 }
 function renderAns(){
   const mealNm = mealShown(LAST_MEAL);
@@ -5064,10 +5063,10 @@ function renderAns(){
         : a.v==='skip' ? a.label
         : `${a.label}<span class="dot">·</span>${t ? `${t.tl||t.label}쯤` : `<span class="pend">시각은 아직 답하지 않았어요</span>`}`;
       /* 이번 끼니 카드도 요약 한 줄 + 「고치기」. 답이 없거나 시각이 비어 있으면 바로 펼친다 */
-      const open = OPEN_EDIT.has(mealNm) || !a || (a.v!=='skip' && !t);
+      const open = OPEN_EDIT.has(mealNm);
       return `<section class="a-card a-meal${open?' open':''}">
         <div class="a-cat">${q.cat} · ${mealNm.replace(/^오늘 /,'')}</div>
-        <div class="a-meal-sum"><span>🍚</span><span class="txt">${sum}</span><button type="button" class="a-editbtn" data-edit="${mealNm}">${open ? '접기' : '고치기'}</button></div>
+        <div class="a-meal-sum"><span>🍚</span><span class="txt">${sum}</span><button type="button" class="a-editbtn" data-edit="${mealNm}">${open ? '접기' : a && (a.v === 'skip' || t) ? '수정하기' : '기록하기'}</button></div>
         <div class="a-edit"${open ? '' : ' hidden'}>
           <div class="a-sub first">얼마나 드셨나요</div>
           <div class="a-opts row">${ansOptHtml(q,i)}</div>
@@ -5095,14 +5094,16 @@ function renderAns(){
     if(v[key] && v[key].v===o.v) return false;
     v[key] = o;
     if(key==='meal' && o.v==='skip') v.mealClock = null;
-    if(key==='meal' && o.v!=='skip' && !v.timeQ){ v.timeQ = timeQuestionFor(v.label || LAST_MEAL); if(v.solo) v.timeQ.solo = true; }   /* 거름 → 먹음: 그 끼니 시각을 이어서 고를 수 있게 */
+    if(key==='meal' && o.v!=='skip' && !v.timeQ){ v.timeQ = timeQuestionFor(mealShown(v.label || LAST_MEAL)); if(v.solo) v.timeQ.solo = true; }   /* 거름 → 먹음: 그 끼니 시각을 이어서 고를 수 있게 */
     if(key==='mealClock' && v.solo) v.meal = null;
     return true;
   };
   document.querySelectorAll('.a-editbtn').forEach(b=>b.onclick=()=>{ const k = b.dataset.edit; if(OPEN_EDIT.has(k)) OPEN_EDIT.delete(k); else OPEN_EDIT.add(k); renderAns(); });
   document.querySelectorAll('.a-opt[data-past]').forEach(el=>{
     el.onclick = ()=>{
-      const v = DAY_MEALS[el.dataset.past], key = el.dataset.key;
+      const label = el.dataset.past, key = el.dataset.key;
+      if(!missedMealKeys().includes(label)) return;
+      const v = DAY_MEALS[label] ||= {label};
       const q = key==='meal' ? Q_ACUTE[0] : v.timeQ, o = key==='skip' ? SKIP_OPT : q.opts[el.dataset.o];
       if(!applyMealEdit(v, key, o)) return;
       PLAN = null; renderQ(); renderAns();

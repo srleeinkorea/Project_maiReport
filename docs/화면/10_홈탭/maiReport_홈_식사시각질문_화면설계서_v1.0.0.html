@@ -1025,8 +1025,50 @@ html[data-mai-theme="dark"][data-mai-theme] body[data-mai-kind] .phone .cls[styl
 </article></div>
   </section>
   </div>
-</details></section><section class="reference"><h2>검수 기준</h2><ul><li>먹음·적게 먹음은 시각으로, 거름은 다음 질문으로 이동하는가?</li><li>건강 앱 기록과 어제 저녁 기존 답변이 있으면 중복 질문을 생략하는가?</li><li>12시대·14시 이후 점심, 21시 이후 저녁에 선택지가 바뀌는가?</li><li>저장 실패 시 답을 유지하고, 재시도 성공 후 이동하는가?</li><li>답변 수정 시 당시 선택지 구간을 재사용하고, 거름으로 바꾸면 시각 답을 제거하는가?</li><li>미응답 재진입은 새 시각으로 선택지를 만들고, 저장한 답 수정은 기존 구간을 유지하는가?</li></ul><p class="notice">질문·선택지·식후 판정 기준은 기존 기획을 유지합니다. 원문 세 문서는 보관 폴더에 보존했습니다.</p></section></div>
+</details></section><section class="reference"><h2>검수 기준</h2><ul><li>먹음·적게 먹음은 시각으로, 거름은 다음 질문으로 이동하는가?</li><li>건강 앱 기록과 어제 저녁 기존 답변이 있으면 중복 질문을 생략하는가?</li><li>12시대·14시 이후 점심, 21시 이후 저녁에 선택지가 바뀌는가?</li><li>저장 실패 시 답을 유지하고, 재시도 성공 후 이동하는가?</li><li>답변 수정 시 당시 선택지 구간을 재사용하고, 거름으로 바꾸면 시각 답을 제거하는가?</li><li>미응답 재진입은 새 시각으로 선택지를 만들고, 저장한 답 수정은 기존 구간을 유지하는가?</li></ul><p class="notice">홈에서는 접속 시간대의 끼니만 묻습니다. 저녁에 처음 진입하면 저녁만 질문하고, 아침·점심은 답변 화면에서 기록합니다. 답변 화면에서는 회전 질문을 내지 않습니다. 아래 조작 예시는 입력 흐름을 보여 주며, 기존 식후 관찰 사례는 비교 자료입니다.</p></section></div>
 <script>const $=id=>document.getElementById(id);
+function missedMealReview(items, records, amounts, times, update) {
+  return items.map(label => {
+    const record = records[label] || {};
+    const complete = record.amount === 2 || (record.amount != null && record.time != null);
+    const open = record.open ? ' open' : '';
+    const buttons = (values, field) => values.map((value, index) =>
+      `<button type="button" class="a-opt chip action secondary" data-record-field="${field}" data-record-value="${index}" aria-pressed="${record[field] === index}">${value}</button>`
+    ).join('');
+    const summary = complete ? [amounts[record.amount], record.time == null ? '' : times(label)[record.time]].filter(Boolean).join(' · ') :
+      record.amount == null ? '아직 기록하지 않았어요' : '식사 시각을 기록해 주세요';
+    return `<details class="a-card card review-row" data-record-meal="${label}"${open}>
+      <summary>${label} · ${complete ? '수정하기' : '기록하기'}</summary>
+      <p>${summary}</p><div class="a-opts chips">${buttons(amounts, 'amount')}</div>
+      ${record.amount != null && record.amount !== 2 ? `<p>언제쯤 드셨어요?</p><div class="a-opts chips">${buttons(times(label), 'time')}</div>` : ''}
+      </details>`;
+  }).join('');
+}
+function bindMissedMealReview(root, records, onChange) {
+  root.querySelectorAll('[data-record-field]').forEach(button => {
+    button.onclick = () => {
+      const label = button.closest('[data-record-meal]').dataset.recordMeal;
+      const record = records[label] ||= {};
+      const field = button.dataset.recordField;
+      record[field] = Number(button.dataset.recordValue);
+      if(field === 'amount' && record.amount === 2) delete record.time;
+      record.open = true;
+      onChange();
+    };
+  });
+}
+function missedMealTimes(label) {
+  if(label.endsWith('아침')) return ['7시 이전','7시~8시','8시 이후'];
+  if(label.endsWith('점심')) return ['1시 이후','12시~1시 사이','12시 이전'];
+  return ['7시 이전','7시~9시','9시 이후'];
+}
+function missedMealsAt(hour) {
+  if(hour < 4) return ['어제 아침','어제 점심'];
+  if(hour < 12) return [];
+  if(hour < 17) return ['오늘 아침'];
+  return ['오늘 아침','오늘 점심'];
+}
+
 const scenarios=[
  {name:'점심 · 오후 1:20',meal:'점심',clock:'13:20',q:'점심은 언제쯤 드셨어요?',labels:['1시간 이내','1~2시간 전','그보다 전'],ranges:['12:20~13:20','11:20~12:20','11:00~11:20'],estimate:['12:50','11:50','11:10']},
  {name:'아침 · 오전 10:20',meal:'아침',clock:'10:20',q:'아침은 몇 시쯤 드셨어요?',labels:['7시 이전','7시~8시','8시 이후'],ranges:['06:00~07:00','07:00~08:00','08:00~10:00'],estimate:['06:30','07:30','09:00']},
@@ -1040,9 +1082,10 @@ const scenarios=[
 const mealLabels=['충분히 먹음','적게 · 몇 입만','못 먹거나 거름'];
 let state={step:'meal',scenario:0,exception:'normal',tab:'spec',meal:null,time:null,snapshot:null,error:false,busy:false,timer:null,reason:''};
 const scenario=()=>scenarios[state.scenario];
+let missedRecords = {};
 const steps=[['meal','① 식사 답변'],['time','② 시각 선택'],['next','③ 다음 질문'],['review','④ 답변 보기·수정']];
 function stopTimer(){clearTimeout(state.timer);state.busy=false;}
-function reset(){stopTimer();Object.assign(state,{step:'meal',meal:null,time:null,snapshot:null,error:false,reason:''});render();}
+function reset(){stopTimer();missedRecords = {};Object.assign(state,{step:state.exception==='previous' && scenario().meal==='어제 저녁' ? 'next' : 'meal',meal:null,time:null,snapshot:null,error:false,reason:''});render();}
 function skipReason(){return state.meal===2?'식사를 거른 답변으로 시각·회전 질문을 생략했습니다.':state.exception==='health'?'건강 앱 식사 기록을 사용하므로 시각 질문을 생략했습니다.':state.exception==='previous'&&scenario().meal==='어제 저녁'?'어젯밤 저장한 답변을 사용하므로 시각 질문을 생략했습니다.':'';}
 function jump(step){stopTimer();state.error=false;if(step==='time'){state.meal=0;state.time=null;state.snapshot=null;state.reason='';}if(step==='next'){state.meal??=0;state.reason=skipReason();}if(step==='review'&&state.meal===null){state.meal=0;state.time=0;state.snapshot=structuredClone(scenario());}state.step=step;render();}
 function chooseMeal(i){if(state.busy)return;const previousMeal=state.meal;state.meal=i;if(state.step!=='review'||i===2||previousMeal===2){state.time=null;state.snapshot=null;}state.reason=skipReason();if(state.step==='review'){render();return;}state.busy=true;render();state.timer=setTimeout(()=>{state.busy=false;state.step=state.reason?'next':'time';render();},500);}
@@ -1058,17 +1101,19 @@ function render(){
   const time=state.step==='time';
   content=`<div class="scenario-label">오늘의 건강을 차근차근</div><div class="q-card"><div class="q-meta" data-f="① 진행 번호">오늘의 질문 · ${time?'2':'1'}/5</div><div class="q-title" data-f="② 질문 문구">${time?s.q:(s.meal==='어제 저녁'?'어제 저녁은':'오늘 '+s.meal+'은')+' 평소만큼 드셨나요?'}</div>${options(time?s.labels:mealLabels,time?'time':'meal',time?state.time:state.meal)}${!time&&s.meal==='저녁'?'<p class="mini-label">오늘 저녁을 드신 뒤 답해주세요</p>':''}${state.error?'<div class="state-note" role="alert">답변을 저장하지 못했어요. 다시 시도해 주세요.<button class="action" id="retry">다시 시도</button></div>':''}<p class="notice" aria-live="polite">${state.busy?'답변을 반영하고 있어요.':''}</p></div>`;
  }else if(state.step==='next'){
-  const n=state.meal===2?'2/3':reason?'2/4':'3/5';
-  content=`<div class="q-card"><div class="q-meta" data-f="① 진행 번호">오늘의 질문 · ${n}</div><div class="q-title">${state.meal===2?'오늘 몸 상태는 어떠세요?':'오늘 '+s.meal.replace('어제 ','')+'엔 채소 반찬을 얼마나 드셨나요?'}</div><p class="quiet">다음 질문 화면입니다.</p>${state.reason?'<div class="state-note">'+state.reason+'</div>':''}<button class="action" data-step="review">오늘 답변 모두 보기</button></div>`;
+  const previous = state.exception==='previous' && s.meal==='어제 저녁';
+  const n=previous?'1/2':state.meal===2?'2/3':reason?'2/4':'3/5';
+  content=`<div class="q-card"><div class="q-meta" data-f="① 진행 번호">오늘의 질문 · ${n}</div><div class="q-title">${previous || state.meal===2?'오늘 몸 상태는 어떠세요?':'오늘 '+s.meal.replace('어제 ','')+'엔 채소 반찬을 얼마나 드셨나요?'}</div><p class="quiet">${missedMealsAt(Number(s.clock.split(':')[0])).length ? '아직 기록하지 않은 끼니가 있어요. 오늘 답변 모두 보기에서 기록할 수 있어요.' : '다음 질문 화면입니다.'}</p>${reason?'<div class="state-note">'+reason+'</div>':''}<button class="action" data-step="review">오늘 답변 모두 보기</button></div>`;
  }else{
-  content=`<div class="q-card"><div class="q-meta">오늘 답변 모두 보기</div><p class="quiet" style="margin-top:12px">답변을 다시 선택할 수 있어요.</p><div class="review-row"><b>${s.meal} 식사</b>${options(mealLabels,'meal',state.meal)}</div>${!timeHidden?`<div class="review-row"><b data-f="④ 저장한 질문">${saved.q}</b>${options(saved.labels,'time',state.time)}${state.time===null?'<p class="mini-label">식사 시각을 선택해 주세요.</p>':''}</div>`:`<p class="state-note">${reason}</p>`}${state.error?'<div class="state-note" role="alert">답변을 저장하지 못했어요.<button class="action" id="retry">다시 시도</button></div>':''}<p class="notice" aria-live="polite">${state.busy?'변경한 답변을 반영하고 있어요.':''}</p><button class="action secondary" data-step="meal">질문 화면으로</button></div>`;
+  content=`<div class="q-card"><div class="q-meta">오늘 답변 모두 보기</div><p class="quiet" style="margin-top:12px">기록이 빠진 끼니가 있으면 입력해 주세요.</p>${missedMealReview(missedMealsAt(Number(s.clock.split(':')[0])), missedRecords, mealLabels, missedMealTimes)}<div class="review-row"><b>${s.meal} 식사</b>${options(mealLabels,'meal',state.meal)}</div>${!timeHidden?`<div class="review-row"><b data-f="④ 저장한 질문">${saved.q}</b>${options(saved.labels,'time',state.time)}${state.time===null?'<p class="mini-label">식사 시각을 선택해 주세요.</p>':''}</div>`:`<p class="state-note">${reason}</p>`}${state.error?'<div class="state-note" role="alert">답변을 저장하지 못했어요.<button class="action" id="retry">다시 시도</button></div>':''}<p class="notice" aria-live="polite">${state.busy?'변경한 답변을 반영하고 있어요.':''}</p><button class="action secondary" data-step="meal">질문 화면으로</button></div>`;
  }
  $('screen').innerHTML='<div class="h-hd"><b>홈</b></div><div class="scroll"><div class="pane">'+content+'</div></div>';
+ bindMissedMealReview($('screen'), missedRecords, render);
  document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>jump(b.dataset.step));
  document.querySelectorAll('[data-meal]').forEach(b=>b.onclick=()=>chooseMeal(+b.dataset.meal));
  document.querySelectorAll('[data-time]').forEach(b=>b.onclick=()=>chooseTime(+b.dataset.time));
  if($('retry'))$('retry').onclick=()=>{state.exception='normal';$('exception').value='normal';saveTime();};
- const descriptions={meal:['식사 답변','평소 식사량 질문에 답하면 시각 질문이 필요한지 판단합니다.'],time:['식사 시각 선택','새 화면 없이 같은 카드의 질문과 선택지만 바뀝니다.'],next:['다음 질문으로 이동','시각 답 저장 후 다음 질문으로 진행합니다. 생략 조건에 따라 번호를 다시 계산합니다.'],review:['오늘 답변 모두 보기 · 수정','답할 때의 선택지를 유지하고, 식사 답과 시각 답을 각각 수정합니다.']};
+ const descriptions={meal:['식사 답변','평소 식사량 질문에 답하면 시각 질문이 필요한지 판단합니다.'],time:['식사 시각 선택','새 화면 없이 같은 카드의 질문과 선택지만 바뀝니다.'],next:['다음 질문으로 이동','시각 답 저장 후 다음 질문으로 진행합니다. 생략 조건에 따라 번호를 다시 계산합니다.'],review:['오늘 답변 모두 보기 · 수정','놓친 끼니는 「기록하기」에서 입력하고, 완료한 끼니는 당시 선택지로 수정합니다.']};
  $('sStep').textContent='HOME-003 · '+steps.findIndex(x=>x[0]===state.step).toString().replace(/^([0-9])$/,(_,n)=>'0'+(+n+1))+' · '+s.name;
  $('sTitle').textContent=descriptions[state.step][0];$('sDesc').textContent=descriptions[state.step][1];
  $('sTabs').innerHTML=[['spec','화면 동작'],['edge','예외 상황'],['info','표시 정보']].map(([k,v])=>`<button data-tab="${k}" class="${state.tab===k?'on':''}" aria-pressed="${state.tab===k}">${v}</button>`).join('');
