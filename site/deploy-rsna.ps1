@@ -1,7 +1,7 @@
 ﻿param([switch]$CheckOnly, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
-$repoUrl = 'https://github.com/srleeinkorea/maireport-rsna-demo-k7x9m2q8v4n6.git'
-$siteUrl = 'https://srleeinkorea.github.io/maireport-rsna-demo-k7x9m2q8v4n6/'
+$repoUrl = 'https://github.com/srleeinkorea/prj-maiReport.ver-coaching.git'
+$siteUrl = 'https://srleeinkorea.github.io/prj-maiReport.ver-coaching/'
 $checkout = Join-Path $PSScriptRoot '../.tmp_artifact/rsna-deploy'
 function Invoke-Git {
     param([string[]]$GitArgs)

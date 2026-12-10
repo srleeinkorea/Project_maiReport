@@ -18,7 +18,7 @@ html.to.design과 같은 방식이에요. 브라우저가 그린 결과에서 �
 1. 옮길 Figma 파일을 열고 Plugins → Development → **maiReport HTML → Figma (틀 유지)** 실행
 2. 문서 불러오기 — 둘 중 하나
    - **주소**: 위 칸에 문서 주소를 넣고 **불러오기**
-     예) `https://srleeinkorea.github.io/maireport-rsna-demo-k7x9m2q8v4n6/wip-clinic-codef.html`
+     예) `https://srleeinkorea.github.io/prj-maiReport.ver-coaching/wip-clinic-codef.html`
      (사이트 첫 화면 주소가 아니라 **문서 파일 주소**를 넣으세요. 첫 화면은 문서를 안쪽 창(iframe)으로 띄워서 내용을 읽을 수 없습니다.)
    - **파일**: HTML 파일을 창에 끌어다 놓거나 **파일 선택**
 3. 창 안의 화면을 직접 눌러 원하는 상태로 만듭니다(예: 화면 버튼 ② 본인인증, 데이터 상황 '주민번호 오류').

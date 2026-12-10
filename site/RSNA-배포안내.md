@@ -10,8 +10,8 @@
 
 GitHub Pages 배포 시간은 별도로 필요합니다. 스크립트가 실제 공개 HTML과 원본을 비교하여 반영 완료를 확인합니다. 업로드 후 확인 시간이 초과되면 GitHub Actions에서 배포 상태를 확인한 후 다시 실행하세요. 실패한 push도 다시 실행하여 재시도할 수 있습니다.
 
-- [문서함 메뉴](https://srleeinkorea.github.io/maireport-rsna-demo-k7x9m2q8v4n6/) · [최종 프로토타입 바로가기](https://srleeinkorea.github.io/maireport-rsna-demo-k7x9m2q8v4n6/#prototype)
-- [배포 상태](https://github.com/srleeinkorea/maireport-rsna-demo-k7x9m2q8v4n6/actions)
+- [문서함 메뉴](https://srleeinkorea.github.io/prj-maiReport.ver-coaching/) · [최종 프로토타입 바로가기](https://srleeinkorea.github.io/prj-maiReport.ver-coaching/#prototype)
+- [배포 상태](https://github.com/srleeinkorea/prj-maiReport.ver-coaching/actions)
 
 배포 작업용 저장소는 `.tmp_artifact/rsna-deploy`(프로젝트 루트)에 자동 생성됩니다. 이 폴더의 파일은 직접 수정하지 마세요.
 

@@ -8,7 +8,7 @@
 |---|---|---|---|
 | **로컬 원본** | 내 PC `C:\Users\이사라\Documents\Project_maiReport` | 전부. 여기서만 고친다 | 나 |
 | **GitHub Project_maiReport** | github.com/srleeinkorea/Project_maiReport (main) | 로컬 원본의 백업·이력. `reference/legal`과 원자료 `raw/`만 뺀다 | 나 (비공개) |
-| **공유 사이트** | github.com/srleeinkorea/maireport-rsna-demo-k7x9m2q8v4n6 → srleeinkorea.github.io/maireport-rsna-demo-k7x9m2q8v4n6 | 다른 사람에게 보여 주는 문서 28쪽. 로컬에는 배포 작업 폴더 `.tmp_artifact/rsna-deploy`로 클론돼 있다 | 팀·외부 (링크 아는 사람) |
+| **공유 사이트** | github.com/srleeinkorea/prj-maiReport.ver-coaching → srleeinkorea.github.io/prj-maiReport.ver-coaching | 다른 사람에게 보여 주는 문서 28쪽. 로컬에는 배포 작업 폴더 `.tmp_artifact/rsna-deploy`로 클론돼 있다 | 팀·외부 (링크 아는 사람) |
 | **SharePoint** | 회사 OneDrive `주식회사 마이허브\마이리포트 - 문서\마이리포트\식이 참조 설정 데이터` | 식이 엑셀 4종의 사본 | 회사 |
 | **claude.ai Artifact** | claude.ai/artifact/… 링크 | 문서 하나씩 게시한 사본 | 링크 받은 사람 |
 
